@@ -2079,6 +2079,26 @@ const LOGO_URI='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2
 const NAV=[['home','Home'],['models','Models'],['people','People'],['editor','Editor'],['join','Join'],['about','About']];
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'}].concat(window.EB_ICE_SERVERS||[])};
 const S={db:null,usr:null,uid:'',account:null,me:null,games:[],profs:[],shop:[],rooms:[],err:''};
+async function ensurePublishProfile(){
+  if(!S.db||!S.usr||!window.EB_CLOUD)throw new Error('Online publishing is not connected.');
+  if(!S.uid||!S.account){S.uid=await S.usr.id();S.account=await S.usr.account()}
+  if(!S.uid||!S.account)throw new Error('Sign in to E-BLOCKS first.');
+  if(S.me)return S.me;
+  const ref=S.db.collection('profiles').doc(S.uid),saved=await ref.get();
+  if(saved.exists){S.me=Object.assign({id:S.uid},saved.data());nav();return S.me}
+  const profile=S.account.profile||{},suffix=String(S.uid).replace(/[^A-Za-z0-9]/g,'').slice(-8)||Date.now().toString(36);
+  let name=/^[A-Za-z0-9_]{3,16}$/.test(profile.name||'')?profile.name:'Player_'+suffix;
+  if(S.profs.some(p=>String(p.name||'').toLowerCase()===name.toLowerCase()&&p.id!==S.uid))name='Player_'+suffix;
+  const data={name:name,bio:String(profile.bio||'').slice(0,120),col:/^#[0-9a-f]{6}$/i.test(profile.col||'')?profile.col:'#2d7cc1',at:Date.now()};
+  await ref.set(data);S.me=Object.assign({id:S.uid},data);nav();return S.me
+}
+function publishError(e){
+  const text=String(e&&e.message||'');
+  if(/sign in to e-blocks/i.test(text))return text;
+  if(/row-level security|permission denied/i.test(text))return'Supabase denied profile access. Check the SQL policies in supabase.sql.';
+  if(/failed to fetch|network error|load failed|fetch error/i.test(text))return'Could not reach Supabase. Check your connection and project settings.';
+  return text||'Unknown Supabase error.'
+}
 let view='home',arg='',playing=false,pend=null,net=null,cache={};
 const th=k=>cache['m'+k]||(cache['m'+k]=window.E.thumb(k));
 function showSite(on){$('site').style.display=on?'block':'none';window.CB_HIDE=on;{const bk=$('back');if(bk)bk.style.display='none'}$('gbar').style.display=playing?'flex':'none'}
@@ -2119,12 +2139,13 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     m.appendChild(el('h2','','Upload a game'));m.appendChild(el('p','','In the Editor press "Upload to Site". It saves a game file. Pick that file here.'));
     const f=el('div','form');const fi=el('input');fi.type='file';fi.accept='.eblocks,.json';const nm=el('input');nm.placeholder='Game name';nm.maxLength=40;const ds=el('textarea');ds.rows=2;ds.placeholder='Describe your game';ds.maxLength=200;const msg=el('div','msg');
     const pb=el('button','btn g','Publish');pb.onclick=async()=>{if(nm.value.trim().length<2){msg.textContent='Give your game a name.';return}
-      if(!S.db||!S.uid||!window.EB_CLOUD){msg.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}if(!S.me){msg.textContent='Join E-BLOCKS first.';return}
+      if(!S.db||!window.EB_CLOUD){msg.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}
       const file=fi.files[0];if(!file){msg.textContent='Pick the game file from the Editor.';return}
       let w;try{w=JSON.parse(await file.text()).game}catch(e){w=null}if(!w||!Array.isArray(w.level)){msg.textContent='That is not an E-BLOCKS game file.';return}
-      const doc={name:nm.value.trim(),desc:ds.value.slice(0,200),by:S.uid,byName:S.me.name,level:w.level,veh:Array.isArray(w.veh)?w.veh:[],lua:String(w.lua||''),phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
+      let profile;try{profile=await ensurePublishProfile()}catch(e){msg.textContent='Could not prepare your account for publishing: '+publishError(e);return}
+      const doc={name:nm.value.trim(),desc:ds.value.slice(0,200),by:S.uid,byName:profile.name,level:w.level,veh:Array.isArray(w.veh)?w.veh:[],lua:String(w.lua||''),phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
       if(JSON.stringify(doc).length>230000){msg.textContent='This world is too big to upload.';return}
-      try{await S.db.collection('games').doc('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(doc);msg.textContent='Uploaded! It is now on the Home page.'}catch(e){msg.textContent='Upload failed.'}};
+      try{await S.db.collection('games').doc('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(doc);msg.textContent='Uploaded! It is now on the Home page.'}catch(e){msg.textContent='Upload failed: '+publishError(e)}};
     [fi,nm,ds,pb,msg].forEach(x=>f.appendChild(x));m.appendChild(f)}
   else if(view==='about'){m.appendChild(el('h1','','About E-BLOCKS'));
     m.appendChild(el('p','','E-BLOCKS started as an idea I had when I was little, sometime around 2021 to 2024.'));
@@ -2232,10 +2253,11 @@ addEventListener('hashchange',route);
 const dock=$('dock');
 $('ux').onclick=()=>{$('upl').style.display='none'};
 $('upub').onclick=async()=>{const nm=$('un').value.trim(),um=$('um');if(nm.length<2){um.textContent='Give your game a name.';return}
-  if(!S.db||!S.uid||!window.EB_CLOUD){um.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}if(!S.me){um.textContent='Join E-BLOCKS first (Join page).';return}
-  const w=window.E.serialize();const doc={name:nm,desc:$('ud').value.slice(0,200),by:S.uid,byName:S.me.name,level:w.level,veh:w.veh,lua:w.lua||'',phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
+  if(!S.db||!window.EB_CLOUD){um.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}
+  let profile;try{profile=await ensurePublishProfile()}catch(e){um.textContent='Could not prepare your account for publishing: '+publishError(e);return}
+  const w=window.E.serialize();const doc={name:nm,desc:$('ud').value.slice(0,200),by:S.uid,byName:profile.name,level:w.level,veh:w.veh,lua:w.lua||'',phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
   if(JSON.stringify(doc).length>230000){um.textContent='This world is too big. Remove some parts.';return}
-  try{await S.db.collection('games').doc('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(doc);um.textContent='Added to the site! It is on the Home page.';setTimeout(()=>{$('upl').style.display='none';um.textContent=''},1500)}catch(e){um.textContent='Export failed.'}};
+  try{await S.db.collection('games').doc('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(doc);um.textContent='Added to the site! It is on the Home page.';setTimeout(()=>{$('upl').style.display='none';um.textContent=''},1500)}catch(e){um.textContent='Publish failed: '+publishError(e)}};
 if(dock){const ex=el('button','','Export to Site');ex.onclick=()=>{$('upl').style.display='block'};dock.insertBefore(ex,dock.firstChild)}
 async function init(){
   try{if(!window.claude){S.err='Open the published page to join and share';return}
