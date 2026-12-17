@@ -11,6 +11,9 @@ create index if not exists eb_records_collection_idx
 
 alter table public.eb_records enable row level security;
 
+grant select on public.eb_records to anon, authenticated;
+grant insert, update, delete on public.eb_records to authenticated;
+
 drop policy if exists eb_records_read on public.eb_records;
 create policy eb_records_read on public.eb_records
   for select using (
