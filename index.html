@@ -649,13 +649,11 @@ function tick(t){
 requestAnimationFrame(tick);
 })();
 </script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script id="config">
-/* BETA SETUP: replace  null  below with your Firebase config, like { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." }
-   Leave it as null to run in local-only mode. See SETUP-BETA.txt. */
-window.EB_FIREBASE_CONFIG = null;
+/* Add the Supabase project URL and public anon key to connect shared accounts and games. */
+window.EB_SUPABASE_URL = null;
+window.EB_SUPABASE_ANON_KEY = null;
 /* Optional: relay (TURN) servers so more players can connect, e.g. window.EB_ICE_SERVERS = [{urls:'turn:host:3478',username:'u',credential:'p'}]; */
 window.EB_ICE_SERVERS = [];
 </script>
@@ -687,20 +685,31 @@ try{if(!localStorage.getItem('eb_seeded')){const g=read('games');SEED.forEach((x
 </script>
 <script id="backend">
 (function(){
-var cfg=window.EB_FIREBASE_CONFIG;
-if(!cfg||typeof firebase==='undefined')return;
+var url=window.EB_SUPABASE_URL,key=window.EB_SUPABASE_ANON_KEY;
+if(!url||!key||!window.supabase||!window.supabase.createClient)return;
 try{
-  firebase.initializeApp(cfg);var auth=firebase.auth(),fs=firebase.firestore();
-  var ready=new Promise(function(res){auth.onAuthStateChanged(res)});
+  var client=window.supabase.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  var ready=client.auth.getSession();
   var SEED=window.EB_SEED||[];
   var db={collection:function(n){return{
-    onSnapshot:function(cb,err){return fs.collection(n).onSnapshot(function(s){var docs=s.docs.map(function(d){return{id:d.id,data:function(){return d.data()}}});
-      if(n==='games')SEED.forEach(function(x,i){if(!docs.some(function(d){return d.id==='demo'+i}))docs.push({id:'demo'+i,data:function(){return x}})});cb({docs:docs})},err||function(){})},
-    doc:function(id){return{set:async function(v){await ready;await fs.collection(n).doc(id).set(v)},get:async function(){await ready;var d=await fs.collection(n).doc(id).get();return{exists:d.exists,data:function(){return d.data()}}},delete:async function(){await ready;await fs.collection(n).doc(id).delete()}}}}}};
+    onSnapshot:function(cb,err){var active=true,load=async function(){var r=await client.from('eb_records').select('id,data').eq('collection',n);if(r.error){if(err)err(r.error);return}if(!active)return;
+      var docs=(r.data||[]).map(function(d){return{id:d.id,data:function(){return d.data}}});
+      if(n==='games')SEED.forEach(function(x,i){if(!docs.some(function(d){return d.id==='demo'+i}))docs.push({id:'demo'+i,data:function(){return x}})});cb({docs:docs})};
+      load().catch(function(e){if(err)err(e)});
+      var channel=client.channel('eb-'+n+'-'+Math.random().toString(36).slice(2));
+      channel.on('postgres_changes',{event:'*',schema:'public',table:'eb_records',filter:'collection=eq.'+n},function(){load().catch(function(e){if(err)err(e)})})
+        .subscribe(function(status){if((status==='CHANNEL_ERROR'||status==='TIMED_OUT')&&err)err(new Error('Live database connection failed'))});
+      return function(){active=false;client.removeChannel(channel)};
+    },
+    doc:function(id){return{set:async function(v){await ready;var r=await client.from('eb_records').upsert({collection:n,id:String(id),data:v},{onConflict:'collection,id'});if(r.error)throw r.error},
+      get:async function(){await ready;var r=await client.from('eb_records').select('data').eq('collection',n).eq('id',String(id)).maybeSingle();if(r.error)throw r.error;return{exists:!!r.data,data:function(){return r.data&&r.data.data}}},
+      delete:async function(){await ready;var r=await client.from('eb_records').delete().eq('collection',n).eq('id',String(id));if(r.error)throw r.error}}}
+  }}};
   var assets={upload:function(f){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,256/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res({id:'a'+Date.now().toString(36),url:c.toDataURL('image/jpeg',.8)})};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(f)})}};
-  var user={id:async function(){await ready;return auth.currentUser?auth.currentUser.uid:''},account:async function(){await ready;var u=auth.currentUser;return u?{email:u.email||'',anonymous:!!u.isAnonymous}:null},
-    createAccount:async function(email,password){await ready;return auth.createUserWithEmailAndPassword(email,password)},
-    signIn:async function(email,password){await ready;return auth.signInWithEmailAndPassword(email,password)}};
+  var user={id:async function(){await ready;var r=await client.auth.getUser();return r.data.user?r.data.user.id:''},
+    account:async function(){await ready;var r=await client.auth.getUser(),u=r.data.user;return u?{email:u.email||'',anonymous:false}:null},
+    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password});if(r.error)throw r.error;return r.data},
+    signIn:async function(email,password){await ready;var r=await client.auth.signInWithPassword({email:email,password:password});if(r.error)throw r.error;return r.data}};
   window.claude={use:async function(k){return k==='db'?db:k==='user'?user:k==='assets'?assets:null}};
   window.EB_CLOUD=true;
 }catch(e){console.warn('Cloud backend failed, using local mode',e)}
@@ -2121,7 +2130,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     m.appendChild(el('p','','E-BLOCKS started as an idea I had when I was little, sometime around 2021 to 2024.'));
     m.appendChild(el('p','','Back then I had really high expectations for it, but I did not have any skills yet, and I was still a bit younger.'));
     m.appendChild(el('p','','This site is that idea, finally made real: build block worlds, drive giant cars, fly planes, swing a wrecking ball, and share it all with other people.'));
-    m.appendChild(el('div','note','Online accounts, worlds, and one-click multiplayer use Firebase Spark, the no-cost plan. Turn on Email/Password sign-in and Firestore; do not add billing or a card. Player passwords are handled by Firebase Authentication and are never saved in game profiles. The database access rules are in the repository file firestore.rules.'));
+    m.appendChild(el('div','note','Supabase Free stores player accounts, published worlds, and one-click rooms. In Supabase, enable Email sign-in, set the site URL to https://naddles322.github.io/e-Blocks/, then run supabase.sql in SQL Editor. Add the Project URL and public anon key to the two Supabase settings in this page. Never use the secret service-role key; passwords stay with Supabase Auth.'));
     m.appendChild(el('div','note','E-BLOCKS is an early beta. Things can break, and your feedback helps make it better.'));
     const sc=el('a','btn y','System check');sc.href='#status';sc.style.marginRight='8px';m.appendChild(sc);let allOn=false;try{allOn=localStorage.getItem('eb_all')==='1'}catch(e){}const ab=el('button','btn '+(allOn?'g':'y'),'Every game has all items: '+(allOn?'ON':'OFF'));ab.onclick=()=>{try{localStorage.setItem('eb_all',allOn?'0':'1')}catch(e){}ab.textContent='Saved. Reload the page to apply.'};m.appendChild(ab);
     const gp=el('div','note');gp.appendChild(el('b','','Graphics: '));let gcur='auto';try{gcur=localStorage.getItem('eb_gfx')||'auto'}catch(e){}
@@ -2131,8 +2140,8 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     (async()=>{line(null,'Browser: '+navigator.userAgent.slice(0,100));
       try{const c=document.createElement('canvas');line(!!(c.getContext('webgl')||c.getContext('experimental-webgl')),'3D graphics (WebGL)')}catch(e){line(false,'3D graphics (WebGL)')}
       line(!!window.RTCPeerConnection,'Peer-to-peer (WebRTC) is available');
-      line(!!window.EB_CLOUD,window.EB_CLOUD?'Online server connected':'Offline mode: games are saved in this browser only (set up Firebase to go online)');
-      if(S.db&&S.uid){try{const id='t'+Date.now();await S.db.collection('rooms').doc(id).set({game:'test',host:'check',owner:S.uid,at:Date.now()});await S.db.collection('rooms').doc(id).delete();line(true,'Database can save and delete')}catch(e){line(false,'Database write failed (check the Firebase rules)')}}else line(false,'Sign in to test the shared database');
+      line(!!window.EB_CLOUD,window.EB_CLOUD?'Supabase is connected':'Offline mode: games are saved in this browser until Supabase is connected');
+      if(S.db&&S.uid){try{const id='t'+Date.now();await S.db.collection('rooms').doc(id).set({game:'test',host:'check',owner:S.uid,at:Date.now()});await S.db.collection('rooms').doc(id).delete();line(true,'Database can save and delete')}catch(e){line(false,'Database write failed (check the Supabase SQL setup)')}}else line(false,'Sign in to test the shared database');
       if(window.RTCPeerConnection){try{const pc=new RTCPeerConnection(ICE);pc.createDataChannel('x');const cands=[];pc.onicecandidate=e=>{if(e.candidate)cands.push(e.candidate.candidate)};await pc.setLocalDescription(await pc.createOffer());await new Promise(r=>setTimeout(r,3500));pc.close();
         const srflx=cands.some(c=>/typ srflx/.test(c)),relay=cands.some(c=>/typ relay/.test(c));line(srflx||relay,(srflx||relay)?'Internet address found: most players can connect':'No internet address found: players on strict networks cannot connect. Add a relay (TURN) server.');line(null,relay?'Relay (TURN) server works':'No relay (TURN) server configured')}catch(e){line(false,'Peer-to-peer test failed')}}
       const pads=navigator.getGamepads?Array.prototype.filter.call(navigator.getGamepads(),Boolean):[];line(null,pads.length?'Controller found: '+String(pads[0].id).slice(0,60):'No controller found (press a button on it first)');
@@ -2156,13 +2165,20 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     const profileData=()=>({name:n.value.trim(),bio:bio.value.slice(0,120),col:c.value,at:Date.now()});
     const validProfile=()=>{const nm=n.value.trim();if(!/^[A-Za-z0-9_]{3,16}$/.test(nm)){msg.textContent='Choose a username with 3-16 letters, numbers or _.';return false}
       if(S.profs.some(p=>p.name.toLowerCase()===nm.toLowerCase()&&p.id!==S.uid)){msg.textContent='That username is already taken.';return false}return true};
-    const authError=e=>({'auth/email-already-in-use':'That email already has an account. Use Sign in.','auth/invalid-email':'Check the email address.','auth/weak-password':'Choose a password with at least 6 characters.','auth/wrong-password':'That email and password do not match.','auth/invalid-credential':'That email and password do not match.','auth/invalid-login-credentials':'That email and password do not match.','auth/user-not-found':'No account uses that email yet.','auth/operation-not-allowed':'Email sign-in is not enabled for E-BLOCKS yet.','permission-denied':'The database rules do not allow saving this profile.'}[e&&e.code]||(e&&e.message)||'Please try again.');
+    const authError=e=>{const text=String(e&&e.message||'');if(/already registered|already exists/i.test(text))return'That email already has an account. Use Sign in.';
+      if(/invalid login credentials|invalid email or password/i.test(text))return'That email and password do not match.';
+      if(/password/i.test(text)&&/6 characters|too short|weak/i.test(text))return'Choose a password with at least 6 characters.';
+      if(/email not confirmed/i.test(text))return'Check your email for the confirmation link, then sign in.';
+      if(/row-level security|permission denied/i.test(text))return'Database access was denied. Check the Supabase SQL setup.';
+      return text||'Please try again.'};
     async function saveProfile(){if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!S.uid||!S.account){msg.textContent='Create an account or sign in first.';return}if(!validProfile())return;
       const p=profileData();try{await S.db.collection('profiles').doc(S.uid).set(p);S.me=Object.assign({id:S.uid},p);nav();msg.textContent='Profile saved to your online account.'}catch(e){msg.textContent='Could not save the profile: '+authError(e)}}
     create.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||password.value.length<6){msg.textContent='Enter an email and a password with at least 6 characters.';return}if(!validProfile())return;
-      try{password.autocomplete='new-password';await S.usr.createAccount(email.value.trim(),password.value);S.uid=await S.usr.id();S.account=await S.usr.account();await saveProfile();password.value='';if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
+      try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value);password.value='';
+        if(!result.session){msg.textContent='Account started. Check your email to confirm it, then sign in here.';return}
+        S.uid=await S.usr.id();S.account=await S.usr.account();await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
       catch(e){msg.textContent='Could not create account: '+authError(e)}};
     login.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||!password.value){msg.textContent='Enter your email and password.';return}
@@ -2189,9 +2205,9 @@ async function startNet(p,g){
   if(p.role==='host'){net.room='r'+id.slice(-5)+Date.now().toString(36);await S.db.collection('rooms').doc(net.room).set({game:g.id,host:net.name,owner:id,at:Date.now()});
     net.subs.push(S.db.collection('offers').onSnapshot(s=>s.docs.forEach(async d=>{const o=d.data();if(o.code!==net.room||net.seen[d.id])return;net.seen[d.id]=1;
       const pc=new RTCPeerConnection(ICE);net.pcs.push(pc);pc.ondatachannel=e=>wire(e.channel);await pc.setRemoteDescription(o.offer);const a=await pc.createAnswer();await pc.setLocalDescription(a);await waitIce(pc);
-      await S.db.collection('answers').doc(d.id).set({code:net.room,answer:pc.localDescription.toJSON()})})))}
+      await S.db.collection('answers').doc(d.id).set({code:net.room,owner:S.uid,answer:pc.localDescription.toJSON()})})))}
   else{const pc=new RTCPeerConnection(ICE);net.pcs.push(pc);const dc=pc.createDataChannel('g');wire(dc);const of=await pc.createOffer();await pc.setLocalDescription(of);await waitIce(pc);
-    const did=id+'_'+Date.now().toString(36);await S.db.collection('offers').doc(did).set({code:net.room,offer:pc.localDescription.toJSON(),at:Date.now()});
+    const did=id+'_'+Date.now().toString(36);await S.db.collection('offers').doc(did).set({code:net.room,by:S.uid,offer:pc.localDescription.toJSON(),at:Date.now()});
     net.subs.push(S.db.collection('answers').onSnapshot(s=>s.docs.forEach(async d=>{if(d.id===did&&!net.seen[did]){net.seen[did]=1;await pc.setRemoteDescription(d.data().answer)}})))}
   }catch(e){$('gt').textContent=g.name+' (could not connect)'}
 }
