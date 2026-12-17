@@ -707,8 +707,8 @@ try{
   }}};
   var assets={upload:function(f){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,256/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res({id:'a'+Date.now().toString(36),url:c.toDataURL('image/jpeg',.8)})};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(f)})}};
   var user={id:async function(){await ready;var r=await client.auth.getUser();return r.data.user?r.data.user.id:''},
-    account:async function(){await ready;var r=await client.auth.getUser(),u=r.data.user;return u?{email:u.email||'',anonymous:false}:null},
-    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password});if(r.error)throw r.error;return r.data},
+    account:async function(){await ready;var r=await client.auth.getUser(),u=r.data.user;return u?{email:u.email||'',profile:u.user_metadata&&u.user_metadata.eblocksProfile||null,anonymous:false}:null},
+    createAccount:async function(email,password,profile){await ready;var r=await client.auth.signUp({email:email,password:password,options:{emailRedirectTo:window.location.origin+window.location.pathname,data:{eblocksProfile:profile}}});if(r.error)throw r.error;return r.data},
     signIn:async function(email,password){await ready;var r=await client.auth.signInWithPassword({email:email,password:password});if(r.error)throw r.error;return r.data}};
   window.claude={use:async function(k){return k==='db'?db:k==='user'?user:k==='assets'?assets:null}};
   window.EB_CLOUD=true;
@@ -2176,8 +2176,8 @@ function render(){nav();const m=$('sm');m.innerHTML='';
       const p=profileData();try{await S.db.collection('profiles').doc(S.uid).set(p);S.me=Object.assign({id:S.uid},p);nav();msg.textContent='Profile saved to your online account.'}catch(e){msg.textContent='Could not save the profile: '+authError(e)}}
     create.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||password.value.length<6){msg.textContent='Enter an email and a password with at least 6 characters.';return}if(!validProfile())return;
-      let created=false;try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value);created=true;
-        if(!result.session)await S.usr.signIn(email.value.trim(),password.value);
+      let created=false;try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value,profileData());created=true;
+        if(!result.session){password.value='';msg.textContent='Confirmation sent to '+email.value.trim()+'. Check your inbox and spam folder, then click the link to return to E-BLOCKS.';return}
         S.uid=await S.usr.id();S.account=await S.usr.account();password.value='';await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
       catch(e){password.value='';msg.textContent=created?'Account created, but sign-in is not ready yet. Try signing in.':'Could not create account: '+authError(e)}};
     login.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
@@ -2239,6 +2239,10 @@ async function init(){
     S.db=await claude.use('db');S.usr=await claude.use('user');
     try{S.uid=S.usr?await S.usr.id():'';S.account=S.usr?await S.usr.account():null}catch(e){S.uid='';S.account=null;S.err='Sign in to join'}
     if(!S.db){S.err='Sign in to join';return}
+    if(S.uid&&S.account&&S.account.profile&&/^[A-Za-z0-9_]{3,16}$/.test(S.account.profile.name||'')){
+      const saved=await S.db.collection('profiles').doc(S.uid).get();
+      if(!saved.exists)await S.db.collection('profiles').doc(S.uid).set({name:S.account.profile.name,bio:String(S.account.profile.bio||'').slice(0,120),col:/^#[0-9a-f]{6}$/i.test(S.account.profile.col||'')?S.account.profile.col:'#2d7cc1',at:Date.now()});
+    }
     const sub=(n,fn)=>S.db.collection(n).onSnapshot(s=>{fn(s.docs.map(d=>Object.assign({id:d.id},d.data())));if(playing)return;if(view!=='studio')route()},()=>{});
     sub('games',a=>{S.games=a.sort((x,y)=>(y.at||0)-(x.at||0));if(window.EB_SITE_API&&window.EB_SITE_API.onGames)window.EB_SITE_API.onGames()});
     sub('profiles',a=>{S.profs=a;S.me=a.find(p=>p.id===S.uid)||null});
