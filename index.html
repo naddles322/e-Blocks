@@ -708,7 +708,7 @@ try{
   var assets={upload:function(f){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,256/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res({id:'a'+Date.now().toString(36),url:c.toDataURL('image/jpeg',.8)})};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(f)})}};
   var user={id:async function(){await ready;var r=await client.auth.getUser();return r.data.user?r.data.user.id:''},
     account:async function(){await ready;var r=await client.auth.getUser(),u=r.data.user;return u?{email:u.email||'',anonymous:false}:null},
-    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password,options:{emailRedirectTo:window.location.origin+window.location.pathname}});if(r.error)throw r.error;return r.data},
+    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password});if(r.error)throw r.error;return r.data},
     signIn:async function(email,password){await ready;var r=await client.auth.signInWithPassword({email:email,password:password});if(r.error)throw r.error;return r.data}};
   window.claude={use:async function(k){return k==='db'?db:k==='user'?user:k==='assets'?assets:null}};
   window.EB_CLOUD=true;
@@ -2165,21 +2165,21 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     const profileData=()=>({name:n.value.trim(),bio:bio.value.slice(0,120),col:c.value,at:Date.now()});
     const validProfile=()=>{const nm=n.value.trim();if(!/^[A-Za-z0-9_]{3,16}$/.test(nm)){msg.textContent='Choose a username with 3-16 letters, numbers or _.';return false}
       if(S.profs.some(p=>p.name.toLowerCase()===nm.toLowerCase()&&p.id!==S.uid)){msg.textContent='That username is already taken.';return false}return true};
-    const authError=e=>{const text=String(e&&e.message||'');if(/already registered|already exists/i.test(text))return'That email already has an account. Use Sign in.';
+    const authError=e=>{const text=String(e&&e.message||'');
+      if(/already registered|already exists/i.test(text))return'That email already has an account. Use Sign in.';
       if(/invalid login credentials|invalid email or password/i.test(text))return'That email and password do not match.';
       if(/password/i.test(text)&&/6 characters|too short|weak/i.test(text))return'Choose a password with at least 6 characters.';
-      if(/email not confirmed/i.test(text))return'Check your email for the confirmation link, then sign in.';
       if(/row-level security|permission denied/i.test(text))return'Database access was denied. Check the Supabase SQL setup.';
-      return text||'Please try again.'};
+      return'Please check your details and try again.'};
     async function saveProfile(){if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!S.uid||!S.account){msg.textContent='Create an account or sign in first.';return}if(!validProfile())return;
       const p=profileData();try{await S.db.collection('profiles').doc(S.uid).set(p);S.me=Object.assign({id:S.uid},p);nav();msg.textContent='Profile saved to your online account.'}catch(e){msg.textContent='Could not save the profile: '+authError(e)}}
     create.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||password.value.length<6){msg.textContent='Enter an email and a password with at least 6 characters.';return}if(!validProfile())return;
-      try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value);password.value='';
-        if(!result.session){msg.textContent='Account created. Click the email confirmation link to return to E-BLOCKS signed in.';return}
-        S.uid=await S.usr.id();S.account=await S.usr.account();await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
-      catch(e){msg.textContent='Could not create account: '+authError(e)}};
+      let created=false;try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value);created=true;
+        if(!result.session)await S.usr.signIn(email.value.trim(),password.value);
+        S.uid=await S.usr.id();S.account=await S.usr.account();password.value='';await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
+      catch(e){password.value='';msg.textContent=created?'Account created, but sign-in is not ready yet. Try signing in.':'Could not create account: '+authError(e)}};
     login.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||!password.value){msg.textContent='Enter your email and password.';return}
       try{password.autocomplete='current-password';await S.usr.signIn(email.value.trim(),password.value);S.uid=await S.usr.id();S.account=await S.usr.account();const d=await S.db.collection('profiles').doc(S.uid).get();S.me=d.exists?Object.assign({id:S.uid},d.data()):null;
