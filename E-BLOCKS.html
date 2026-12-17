@@ -2107,7 +2107,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     m.appendChild(el('h2','','Upload a game'));m.appendChild(el('p','','In the Editor press "Upload to Site". It saves a game file. Pick that file here.'));
     const f=el('div','form');const fi=el('input');fi.type='file';fi.accept='.eblocks,.json';const nm=el('input');nm.placeholder='Game name';nm.maxLength=40;const ds=el('textarea');ds.rows=2;ds.placeholder='Describe your game';ds.maxLength=200;const msg=el('div','msg');
     const pb=el('button','btn g','Publish');pb.onclick=async()=>{if(nm.value.trim().length<2){msg.textContent='Give your game a name.';return}
-      if(!S.db||!S.uid){msg.textContent=S.err||'Sign in to Claude to upload.';return}if(!S.me){msg.textContent='Join E-BLOCKS first.';return}
+      if(!S.db||!S.uid||!window.EB_CLOUD){msg.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}if(!S.me){msg.textContent='Join E-BLOCKS first.';return}
       const file=fi.files[0];if(!file){msg.textContent='Pick the game file from the Editor.';return}
       let w;try{w=JSON.parse(await file.text()).game}catch(e){w=null}if(!w||!Array.isArray(w.level)){msg.textContent='That is not an E-BLOCKS game file.';return}
       const doc={name:nm.value.trim(),desc:ds.value.slice(0,200),by:S.uid,byName:S.me.name,level:w.level,veh:Array.isArray(w.veh)?w.veh:[],lua:String(w.lua||''),phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
@@ -2118,6 +2118,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     m.appendChild(el('p','','E-BLOCKS started as an idea I had when I was little, sometime around 2021 to 2024.'));
     m.appendChild(el('p','','Back then I had really high expectations for it, but I did not have any skills yet, and I was still a bit younger.'));
     m.appendChild(el('p','','This site is that idea, finally made real: build block worlds, drive giant cars, fly planes, swing a wrecking ball, and share it all with other people.'));
+    m.appendChild(el('div','note','Online worlds and one-click multiplayer need E-BLOCKS connected to a shared game database. Firebase Spark is the no-cost plan; do not add billing or a card. Once the public web app settings are added to E-BLOCKS, Host and Join work without room codes.'));
     m.appendChild(el('div','note','E-BLOCKS is an early beta. Things can break, and your feedback helps make it better.'));
     const sc=el('a','btn y','System check');sc.href='#status';sc.style.marginRight='8px';m.appendChild(sc);let allOn=false;try{allOn=localStorage.getItem('eb_all')==='1'}catch(e){}const ab=el('button','btn '+(allOn?'g':'y'),'Every game has all items: '+(allOn?'ON':'OFF'));ab.onclick=()=>{try{localStorage.setItem('eb_all',allOn?'0':'1')}catch(e){}ab.textContent='Saved. Reload the page to apply.'};m.appendChild(ab);
     const gp=el('div','note');gp.appendChild(el('b','','Graphics: '));let gcur='auto';try{gcur=localStorage.getItem('eb_gfx')||'auto'}catch(e){}
@@ -2148,18 +2149,18 @@ function render(){nav();const m=$('sm');m.innerHTML='';
       try{await S.db.collection('profiles').doc(S.uid).set({name:nm,bio:bio.value.slice(0,120),col:c.value,at:Date.now()});msg.textContent='Saved!'}catch(e){msg.textContent='Could not save.'}};
     f.appendChild(sv);f.appendChild(msg);m.appendChild(f)}
   else if(view==='mp'){const g=S.games.find(x=>x.id===arg);if(!g){m.appendChild(el('h1','','Multiplayer'));m.appendChild(el('p','','Game not found.'));return}
-    m.appendChild(el('h1','','Multiplayer: '+g.name));m.appendChild(el('div','note','Peer-to-peer: players connect straight to each other and see each other\u2019s characters. For now rooms are shared between browser tabs on this computer; internet rooms arrive when the site gets a server.'));
-    const h=el('button','btn g','Host a new room');h.onclick=()=>{pend={role:'host',gid:g.id};location.hash='#play-'+g.id};m.appendChild(h);
+    m.appendChild(el('h1','','Multiplayer: '+g.name));m.appendChild(el('div','note',window.EB_CLOUD?'One-click rooms are ready. Host a room, then friends can tap Join. Players connect directly to each other.':'One-click Host and Join are built in. Online rooms are not connected yet, so players on other devices cannot find each other. No manual room codes are needed.'));
+    const h=el('button','btn g','Host a new room');h.disabled=!window.EB_CLOUD;h.onclick=()=>{pend={role:'host',gid:g.id};location.hash='#play-'+g.id};m.appendChild(h);
     m.appendChild(el('h2','','Open rooms'));const rs=S.rooms.filter(r=>r.game===g.id&&Date.now()-(r.at||0)<900000);
-    rs.forEach(r=>{const row=el('div','row');row.style.marginBottom='6px';row.appendChild(el('span','','Hosted by '+(r.host||'someone')));const j=el('button','btn','Join');j.onclick=()=>{pend={role:'join',gid:g.id,room:r.id};location.hash='#play-'+g.id};row.appendChild(j);m.appendChild(row)});
-    if(!rs.length)m.appendChild(el('p','','No open rooms. Host one and tell a friend to open this page.'));const so=el('a','btn y','Play Solo instead');so.href='#play-'+g.id;so.style.marginTop='12px';m.appendChild(so)}
+    (window.EB_CLOUD?rs:[]).forEach(r=>{const row=el('div','row');row.style.marginBottom='6px';row.appendChild(el('span','','Hosted by '+(r.host||'someone')));const j=el('button','btn','Join');j.onclick=()=>{pend={role:'join',gid:g.id,room:r.id};location.hash='#play-'+g.id};row.appendChild(j);m.appendChild(row)});
+    if(!window.EB_CLOUD)m.appendChild(el('p','','Shared rooms will appear here after E-BLOCKS online play is connected.'));else if(!rs.length)m.appendChild(el('p','','No open rooms yet. Host one and friends can join from this page.'));const so=el('a','btn y','Play Solo instead');so.href='#play-'+g.id;so.style.marginTop='12px';m.appendChild(so)}
 }
 // ---- peer-to-peer ----
 const waitIce=pc=>new Promise(res=>{if(pc.iceGatheringState==='complete')return res();const f=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',f);res()}};pc.addEventListener('icegatheringstatechange',f);setTimeout(res,4000)});
 function wire(dc){dc.onopen=()=>{net.dcs.push(dc)};dc.onclose=()=>{net.dcs=net.dcs.filter(x=>x!==dc)};
   dc.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.t){if(m.t==='hit')window.E.onHit(m);else if(m.t==='fx')window.E.onFx(m)}else window.E.setRemote(m.id,m.st,m.cols,m.name);if(net.role==='host')net.dcs.forEach(o=>{if(o!==dc&&o.readyState==='open')o.send(e.data)})}catch(x){}}}
 async function startNet(p,g){
-  if(!window.RTCPeerConnection||!S.db){$('gt').textContent=g.name+' (multiplayer unavailable here)';return}
+  if(!window.RTCPeerConnection||!S.db||!window.EB_CLOUD){$('gt').textContent=g.name+' (online rooms are not connected yet)';return}
   const id=S.uid||('p'+Math.random().toString(36).slice(2,8));const col=(S.me&&S.me.col)||'#2d7cc1';
   net={role:p.role,id,name:S.me?S.me.name:'Guest',cols:['#f1d3b0',col,col,'#2b2d42'],dcs:[],pcs:[],subs:[],seen:{},acc:0,gname:g.name,room:p.room||''};
   try{
@@ -2190,7 +2191,7 @@ addEventListener('hashchange',route);
 const dock=$('dock');
 $('ux').onclick=()=>{$('upl').style.display='none'};
 $('upub').onclick=async()=>{const nm=$('un').value.trim(),um=$('um');if(nm.length<2){um.textContent='Give your game a name.';return}
-  if(!S.db||!S.uid){um.textContent=S.err||'Sign in to Claude to export.';return}if(!S.me){um.textContent='Join E-BLOCKS first (Join page).';return}
+  if(!S.db||!S.uid||!window.EB_CLOUD){um.textContent='Online publishing is not connected yet. Connect E-BLOCKS to its no-cost shared game database first.';return}if(!S.me){um.textContent='Join E-BLOCKS first (Join page).';return}
   const w=window.E.serialize();const doc={name:nm,desc:$('ud').value.slice(0,200),by:S.uid,byName:S.me.name,level:w.level,veh:w.veh,lua:w.lua||'',phys:!!w.phys,cols:w.level.slice(0,6).map(b=>b[6]),at:Date.now()};
   if(JSON.stringify(doc).length>230000){um.textContent='This world is too big. Remove some parts.';return}
   try{await S.db.collection('games').doc('g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)).set(doc);um.textContent='Added to the site! It is on the Home page.';setTimeout(()=>{$('upl').style.display='none';um.textContent=''},1500)}catch(e){um.textContent='Export failed.'}};
