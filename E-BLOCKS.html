@@ -708,7 +708,7 @@ try{
   var assets={upload:function(f){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,256/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);res({id:'a'+Date.now().toString(36),url:c.toDataURL('image/jpeg',.8)})};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(f)})}};
   var user={id:async function(){await ready;var r=await client.auth.getUser();return r.data.user?r.data.user.id:''},
     account:async function(){await ready;var r=await client.auth.getUser(),u=r.data.user;return u?{email:u.email||'',anonymous:false}:null},
-    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password});if(r.error)throw r.error;return r.data},
+    createAccount:async function(email,password){await ready;var r=await client.auth.signUp({email:email,password:password,options:{emailRedirectTo:window.location.origin+window.location.pathname}});if(r.error)throw r.error;return r.data},
     signIn:async function(email,password){await ready;var r=await client.auth.signInWithPassword({email:email,password:password});if(r.error)throw r.error;return r.data}};
   window.claude={use:async function(k){return k==='db'?db:k==='user'?user:k==='assets'?assets:null}};
   window.EB_CLOUD=true;
@@ -2082,7 +2082,7 @@ const S={db:null,usr:null,uid:'',account:null,me:null,games:[],profs:[],shop:[],
 let view='home',arg='',playing=false,pend=null,net=null,cache={};
 const th=k=>cache['m'+k]||(cache['m'+k]=window.E.thumb(k));
 function showSite(on){$('site').style.display=on?'block':'none';window.CB_HIDE=on;{const bk=$('back');if(bk)bk.style.display='none'}$('gbar').style.display=playing?'flex':'none'}
-function nav(){const n=$('nav');n.innerHTML='';NAV.forEach(([k,l])=>{const a=el('a',view===k?'on':'',l);a.href='#'+k;n.appendChild(a)});$('who').textContent=(window.EB_CLOUD?'Online - ':'Offline mode - ')+(S.me?('Logged in as '+S.me.name):(S.err||'Not logged in'))}
+function nav(){const n=$('nav');n.innerHTML='';NAV.forEach(([k,l])=>{const a=el('a',view===k?'on':'',l);a.href='#'+k;n.appendChild(a)});$('who').textContent=(window.EB_CLOUD?'Online - ':'Offline mode - ')+(S.me?('Logged in as '+S.me.name):S.account?('Signed in as '+S.account.email):(S.err||'Not logged in'))}
 function gcard(g){const c=el('div','card');const m=el('div','mos');(g.cols||[]).slice(0,6).forEach(x=>{const d=el('div');d.style.background=x;m.appendChild(d)});c.appendChild(m);const bd=el('img','badge');bd.src=LOGO_URI;c.appendChild(bd);
   c.appendChild(el('b','',g.name));c.appendChild(el('small','','by '+(g.byName||'someone')));if(g.desc)c.appendChild(el('small','',g.desc));
   const r=el('div','row');const a=el('a','btn g','Play Solo');a.href='#play-'+g.id;r.appendChild(a);const b=el('a','btn','Multiplayer');b.href='#mp-'+g.id;r.appendChild(b);const sh=el('button','btn y','Copy link');sh.onclick=()=>{const u=SITE_URL+'#play-'+g.id;try{navigator.clipboard.writeText(u).then(()=>{sh.textContent='Copied!'},()=>{sh.textContent=u})}catch(e){sh.textContent=u}};r.appendChild(sh);const ap=el('button','btn y','Play in App');ap.onclick=()=>playInApp(g);r.appendChild(ap);
@@ -2130,7 +2130,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     m.appendChild(el('p','','E-BLOCKS started as an idea I had when I was little, sometime around 2021 to 2024.'));
     m.appendChild(el('p','','Back then I had really high expectations for it, but I did not have any skills yet, and I was still a bit younger.'));
     m.appendChild(el('p','','This site is that idea, finally made real: build block worlds, drive giant cars, fly planes, swing a wrecking ball, and share it all with other people.'));
-    m.appendChild(el('div','note','Supabase Free stores player accounts, published worlds, and one-click rooms. In Supabase, enable Email sign-in, set the site URL to https://naddles322.github.io/e-Blocks/, then run supabase.sql in SQL Editor. Add the Project URL and public anon key to the two Supabase settings in this page. Never use the secret service-role key; passwords stay with Supabase Auth.'));
+    m.appendChild(el('div','note','Supabase Free stores player accounts, published worlds, and one-click rooms. Enable Email sign-in, set the site URL and allowed redirect URL to https://naddles322.github.io/e-Blocks/, then run supabase.sql in SQL Editor. Never use the secret service-role key; passwords stay with Supabase Auth.'));
     m.appendChild(el('div','note','E-BLOCKS is an early beta. Things can break, and your feedback helps make it better.'));
     const sc=el('a','btn y','System check');sc.href='#status';sc.style.marginRight='8px';m.appendChild(sc);let allOn=false;try{allOn=localStorage.getItem('eb_all')==='1'}catch(e){}const ab=el('button','btn '+(allOn?'g':'y'),'Every game has all items: '+(allOn?'ON':'OFF'));ab.onclick=()=>{try{localStorage.setItem('eb_all',allOn?'0':'1')}catch(e){}ab.textContent='Saved. Reload the page to apply.'};m.appendChild(ab);
     const gp=el('div','note');gp.appendChild(el('b','','Graphics: '));let gcur='auto';try{gcur=localStorage.getItem('eb_gfx')||'auto'}catch(e){}
@@ -2177,7 +2177,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
     create.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||password.value.length<6){msg.textContent='Enter an email and a password with at least 6 characters.';return}if(!validProfile())return;
       try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value);password.value='';
-        if(!result.session){msg.textContent='Account started. Check your email to confirm it, then sign in here.';return}
+        if(!result.session){msg.textContent='Account created. Click the email confirmation link to return to E-BLOCKS signed in.';return}
         S.uid=await S.usr.id();S.account=await S.usr.account();await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
       catch(e){msg.textContent='Could not create account: '+authError(e)}};
     login.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
