@@ -2170,6 +2170,7 @@ function render(){nav();const m=$('sm');m.innerHTML='';
       if(/invalid login credentials|invalid email or password/i.test(text))return'That email and password do not match.';
       if(/password/i.test(text)&&/6 characters|too short|weak/i.test(text))return'Choose a password with at least 6 characters.';
       if(/error sending confirmation email|email.*rate limit|rate limit.*email/i.test(text))return'Supabase could not send the confirmation email. Check Auth email logs and SMTP settings.';
+      if(/failed to fetch|network error|load failed|fetch error/i.test(text))return'Could not reach Supabase. Check your internet connection and Supabase project settings.';
       if(/row-level security|permission denied/i.test(text))return'Database access was denied. Check the Supabase SQL setup.';
       return'Please check your details and try again.'};
     async function saveProfile(){if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
@@ -2177,10 +2178,11 @@ function render(){nav();const m=$('sm');m.innerHTML='';
       const p=profileData();try{await S.db.collection('profiles').doc(S.uid).set(p);S.me=Object.assign({id:S.uid},p);nav();msg.textContent='Profile saved to your online account.'}catch(e){msg.textContent='Could not save the profile: '+authError(e)}}
     create.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||password.value.length<6){msg.textContent='Enter an email and a password with at least 6 characters.';return}if(!validProfile())return;
-      let created=false;try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value,profileData());created=true;
+      let created=false;create.disabled=true;msg.textContent='Creating your account and requesting the confirmation email...';try{password.autocomplete='new-password';const result=await S.usr.createAccount(email.value.trim(),password.value,profileData());created=true;
         if(!result.session){password.value='';msg.textContent='Account created; email confirmation is pending for '+email.value.trim()+'. Check your inbox and spam folder, then click the link to return to E-BLOCKS. If no email arrives, check Supabase Auth email logs and SMTP settings.';return}
         S.uid=await S.usr.id();S.account=await S.usr.account();password.value='';await saveProfile();if(!S.me)msg.textContent='Account created. Profile saving may need a database permission fix.'}
-      catch(e){password.value='';msg.textContent=created?'Account created, but sign-in is not ready yet. Try signing in.':'Could not create account: '+authError(e)}};
+      catch(e){password.value='';msg.textContent=created?'Account created, but sign-in is not ready yet. Try signing in.':'Could not create account: '+authError(e)}
+      finally{create.disabled=false}};
     login.onclick=async()=>{if(!window.EB_CLOUD){msg.textContent='Online accounts are not connected yet.';return}
       if(!email.value.trim()||!password.value){msg.textContent='Enter your email and password.';return}
       try{password.autocomplete='current-password';await S.usr.signIn(email.value.trim(),password.value);S.uid=await S.usr.id();S.account=await S.usr.account();const d=await S.db.collection('profiles').doc(S.uid).get();S.me=d.exists?Object.assign({id:S.uid},d.data()):null;
